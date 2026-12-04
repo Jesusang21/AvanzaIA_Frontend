@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Card, Form, Modal } from 'react-bootstrap';
 import '../css/homePage.css';
 import '../css/explorar.css';
