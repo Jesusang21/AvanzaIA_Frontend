@@ -3,12 +3,13 @@ import logoAvanzaIA from '../assets/logoAvanzaIA.png';
 import '../css/auth.css';
 import { useState, type SubmitEvent, useEffect } from 'react';
 import { useNavigate } from "react-router";
+import { registerUser } from '../api/authApi';
 
 export function RegisterUser() {
     const [errorMsg, setErrorMsg] = useState({ mensaje: '', isError: true });
     const [loading, setLoading] = useState(false);
-    const [nombre, setNombre] = useState('');
-    const [userName, setUserName] = useState('');
+    const [name, setNombre] = useState('');
+    const [username, setUserName] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [repetirPassword, setRepetirPassword] = useState('');
@@ -23,9 +24,13 @@ export function RegisterUser() {
                 setErrorMsg({ mensaje: `El campo [Contraseña] y [Repetir contraseña] deben ser iguales.`, isError: true })
                 return
             } else {
-                setErrorMsg({ mensaje: `¡Te has registrado exitosamente!`, isError: false })
+                const data = await registerUser({ email, name, username, password });
+                console.log(data.message)
+                if (data.message)
+                    setErrorMsg({ mensaje: data.message, isError: true })
+                else
+                    setErrorMsg({ mensaje: `¡Te has registrado exitosamente!`, isError: false })
             }
-            // const data = await loginUser({ email, password });
             // console.log(data)
             // if (data.token) {
             //     localStorage.setItem('token', data.token);
@@ -33,11 +38,11 @@ export function RegisterUser() {
             // navigate("/homePage", { replace: true });
             // Redirigir al usuario tras iniciar sesión
         } catch (err) {
-            // setErrorMsg(
-            //     err instanceof Error
-            //         ? err.message
-            //         : 'No se pudo conectar con el servidor. Inténtalo de nuevo.'
-            // );
+            setErrorMsg(
+                err instanceof Error
+                    ? { mensaje: err.message, isError: true }
+                    : { mensaje: 'No se pudo conectar con el servidor. Inténtalo de nuevo.', isError: true }
+            );
         } finally {
             setLoading(false);
         }
@@ -89,7 +94,7 @@ export function RegisterUser() {
                                             <Form.Control
                                                 type="text"
                                                 placeholder="Nombre completo..."
-                                                value={nombre}
+                                                value={name}
                                                 onChange={(e) => setNombre(e.target.value)}
                                                 required
                                                 className="py-2"
@@ -103,7 +108,7 @@ export function RegisterUser() {
                                             <Form.Control
                                                 type="text"
                                                 placeholder="Username..."
-                                                value={userName}
+                                                value={username}
                                                 onChange={(e) => setUserName(e.target.value)}
                                                 required
                                                 className="py-2"

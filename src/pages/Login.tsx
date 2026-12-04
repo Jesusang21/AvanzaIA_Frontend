@@ -20,8 +20,10 @@ export function Login() {
         try {
             const data = await loginUser({ email, password });
             console.log(data)
+            console.log(data.username)
             if (data.token) {
                 localStorage.setItem('token', data.token);
+                localStorage.setItem('user', data.username ? data.username : "");
             }
             navigate("/homePage", { replace: true });
             // Redirigir al usuario tras iniciar sesión

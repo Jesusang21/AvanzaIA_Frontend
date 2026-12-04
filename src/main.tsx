@@ -10,6 +10,9 @@ import { RegisterUser } from './pages/RegisterUser.tsx';
 import { Login } from './pages/Login.tsx';
 import { HomePage } from './pages/Home.tsx';
 import { ProtectedRoute } from './components/ProtegerRuta.tsx';
+import { ExplorarPage } from './pages/Explorar.tsx';
+import { DashboardLayout } from './components/DashboardLayout.tsx';
+import { HistoryPage } from './pages/Historial.tsx';
 
 const router = createBrowserRouter([
   {
@@ -20,11 +23,18 @@ const router = createBrowserRouter([
       { index: true, Component: Login },
       { path: "registerUser", Component: RegisterUser },
 
-      // Rutas protegidas (todas las que pongas en children estarán protegidas)
+      // Rutas protegidas con menu global (todas las que pongas en children estarán protegidas)
       {
         Component: ProtectedRoute,
         children: [
-          { path: "homePage", Component: HomePage },
+          {
+            Component: DashboardLayout,
+            children: [
+              { path: "homePage", Component: HomePage },
+              { path: "explorarPage", Component: ExplorarPage },
+              { path: "historyPage", Component: HistoryPage },
+            ]
+          }
           // Ejemplo de futuras páginas protegidas:
           // { path: "perfil", Component: PerfilPage },
           // { path: "configuracion", Component: ConfigPage },
