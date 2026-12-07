@@ -1,17 +1,16 @@
-import React, { useState } from 'react';
-import { Button, Card, Form, ProgressBar } from 'react-bootstrap';
+import React, { useEffect, useState } from 'react';
+import { Alert, Badge, Button, Card, Form, ListGroup, ProgressBar, Spinner } from 'react-bootstrap';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import '../css/homePage.css';
-
-interface RutaActiva {
-    id: string;
-    titulo: string;
-    nivel: 'Principiante' | 'Intermedio' | 'Avanzado';
-    duracionDiaria: string;
-    generadaConIA: boolean;
-    progreso: number;
-    modulosRestantes: number;
-    ultimaActividad: string;
-}
+import {
+    listarRutasAPI,
+    obtenerRutaPorIdAPI,
+    generarRutaAPI,
+    generarContenidoPasoAPI,
+    type RutaAprendizaje,
+    type PasoRuta,
+} from '../api/rutas.api';
 
 interface RutaPublica {
     id: string;
@@ -21,29 +20,6 @@ interface RutaPublica {
     tipoAccion: 'clonar' | 'detalle';
     icono: string;
 }
-
-const RUTAS_ACTIVAS_MOCK: RutaActiva[] = [
-    {
-        id: '1',
-        titulo: 'Desarrollo Fullstack (Node & React)',
-        nivel: 'Avanzado',
-        duracionDiaria: '30 min',
-        generadaConIA: true,
-        progreso: 65,
-        modulosRestantes: 20,
-        ultimaActividad: 'Últimas actividades completadas',
-    },
-    {
-        id: '2',
-        titulo: 'Introducción a Bases de Datos (Prisma)',
-        nivel: 'Intermedio',
-        duracionDiaria: '30 min',
-        generadaConIA: true,
-        progreso: 30,
-        modulosRestantes: 20,
-        ultimaActividad: 'Últimas actividades completadas',
-    },
-];
 
 const RUTAS_PUBLICAS_MOCK: RutaPublica[] = [
     {
@@ -70,16 +46,96 @@ export const HomePage: React.FC = () => {
     const [nivel, setNivel] = useState<'Principiante' | 'Intermedio' | 'Avanzado'>('Principiante');
     const [tiempoDisponible, setTiempoDisponible] = useState('30 min / día');
     const [generando, setGenerando] = useState(false);
+    const [errorIA, setErrorIA] = useState<string | null>(null);
 
-    const handleGenerarRuta = (e: React.FormEvent) => {
+    // Rutas guardadas en Supabase ("Mis Rutas Activas")
+    const [rutasGuardadas, setRutasGuardadas] = useState<RutaAprendizaje[]>([]);
+    const [cargandoRutas, setCargandoRutas] = useState(true);
+
+    // Estado de la ruta activa en el visor y lazy-load de pasos
+    const [rutaGenerada, setRutaGenerada] = useState<RutaAprendizaje | null>(null);
+    const [pasoActivo, setPasoActivo] = useState<PasoRuta | null>(null);
+    const [cargandoPaso, setCargandoPaso] = useState(false);
+
+    const cargarRutasGuardadas = async () => {
+        setCargandoRutas(true);
+        try {
+            const lista = await listarRutasAPI();
+            setRutasGuardadas(lista);
+        } catch (err: any) {
+            setErrorIA(err?.message || 'No se pudieron cargar tus rutas guardadas.');
+        } finally {
+            setCargandoRutas(false);
+        }
+    };
+
+    useEffect(() => {
+        cargarRutasGuardadas();
+    }, []);
+
+    const handleGenerarRuta = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!objetivo.trim()) return;
 
         setGenerando(true);
-        setTimeout(() => {
+        setErrorIA(null);
+        setPasoActivo(null);
+
+        try {
+            const nuevaRuta = await generarRutaAPI({
+                objetivo: objetivo.trim(),
+                nivel,
+                tiempoDisponible,
+            });
+            setRutaGenerada(nuevaRuta);
+            setRutasGuardadas((prev) => [nuevaRuta, ...prev]);
+        } catch (err: any) {
+            setErrorIA(err?.message || 'No se pudo generar la ruta.');
+        } finally {
             setGenerando(false);
-            alert(`Ruta solicitada: "${objetivo}" | Nivel: ${nivel} | Tiempo: ${tiempoDisponible}`);
-        }, 800);
+        }
+    };
+
+    const handleContinuarRuta = async (rutaId: number) => {
+        setErrorIA(null);
+        setPasoActivo(null);
+        console.log(rutaId)
+        try {
+            const rutaCompleta = await obtenerRutaPorIdAPI(rutaId);
+            setRutaGenerada(rutaCompleta);
+        } catch (err: any) {
+            setErrorIA(err?.message || 'No se pudo abrir la ruta seleccionada.');
+        }
+    };
+
+    const handleSeleccionarPaso = async (paso: PasoRuta) => {
+        if (!rutaGenerada) return;
+
+        setErrorIA(null);
+        setCargandoPaso(true);
+
+        try {
+            const { paso: pasoActualizado } = await generarContenidoPasoAPI(
+                rutaGenerada.id,
+                paso.id
+            );
+            setPasoActivo(pasoActualizado);
+
+            setRutaGenerada((prev) =>
+                prev
+                    ? {
+                        ...prev,
+                        pasos: prev.pasos?.map((item) =>
+                            item.id === pasoActualizado.id ? pasoActualizado : item
+                        ),
+                    }
+                    : null
+            );
+        } catch (err: any) {
+            setErrorIA(err?.message || 'No se pudo cargar el contenido del paso.');
+        } finally {
+            setCargandoPaso(false);
+        }
     };
 
     return (
@@ -171,55 +227,155 @@ export const HomePage: React.FC = () => {
                         </Card>
                     </div>
                 </div>
+
+                {errorIA && (
+                    <Alert variant="danger" className="mt-3 mb-0">
+                        {errorIA}
+                    </Alert>
+                )}
+
+                {/* Visor de la Ruta Seleccionada / Generada + Lazy-Load de Pasos */}
+                {rutaGenerada && (
+                    <Card className="avanzia-card p-3 p-md-4 mt-3">
+                        <Card.Body className="p-0">
+                            <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                                <div>
+                                    <span className="badge-ia mb-2 d-inline-block">Ruta con IA</span>
+                                    <h4 className="fw-bold mb-1">{rutaGenerada.titulo}</h4>
+                                    <p className="text-muted small mb-0">{rutaGenerada.descripcion}</p>
+                                </div>
+                                <div className="d-flex gap-2 align-items-center">
+                                    <span className="badge-nivel">{rutaGenerada.nivel}</span>
+                                    <span className="text-muted small">🕒 {rutaGenerada.tiempo_disponible}</span>
+                                </div>
+                            </div>
+
+                            <div className="row g-3">
+                                {/* Lista de pasos con scroll si hay muchos */}
+                                <div className="col-12 col-lg-5">
+                                    <h6 className="fw-semibold mb-2">Pasos de la ruta</h6>
+                                    <div style={{ maxHeight: '480px', overflowY: 'auto' }}>
+                                        <ListGroup>
+                                            {rutaGenerada.pasos?.map((paso) => {
+                                                const estaActivo = pasoActivo?.id === paso.id;
+                                                return (
+                                                    <ListGroup.Item
+                                                        key={paso.id}
+                                                        action
+                                                        active={estaActivo}
+                                                        onClick={() => handleSeleccionarPaso(paso)}
+                                                        className="d-flex justify-content-between align-items-start gap-2"
+                                                    >
+                                                        <div>
+                                                            <div className="fw-semibold small">
+                                                                {paso.orden}. {paso.titulo}
+                                                            </div>
+                                                            <div
+                                                                className={`small ${estaActivo ? 'text-light' : 'text-muted'
+                                                                    }`}
+                                                            >
+                                                                {paso.resumen}
+                                                            </div>
+                                                        </div>
+                                                        <Badge
+                                                            bg={paso.contenido_generado ? 'success' : 'secondary'}
+                                                        >
+                                                            {paso.contenido_generado ? 'Listo' : 'Abrir'}
+                                                        </Badge>
+                                                    </ListGroup.Item>
+                                                );
+                                            })}
+                                        </ListGroup>
+                                    </div>
+                                </div>
+
+                                {/* Contenido detallado con Markdown y scroll */}
+                                <div className="col-12 col-lg-7">
+                                    <Card className="border bg-white" style={{ maxHeight: '520px', overflowY: 'auto' }}>
+                                        <Card.Body className="p-4">
+                                            {cargandoPaso ? (
+                                                <div className="d-flex align-items-center gap-2 text-muted">
+                                                    <Spinner animation="border" size="sm" />
+                                                    <span>Generando lección detallada con IA...</span>
+                                                </div>
+                                            ) : pasoActivo ? (
+                                                <>
+                                                    <h5 className="fw-bold mb-3 pb-2 border-bottom">
+                                                        {pasoActivo.orden}. {pasoActivo.titulo}
+                                                    </h5>
+                                                    <div style={{ fontSize: '0.95rem', lineHeight: 1.65 }}>
+                                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                                            {pasoActivo.contenido || ''}
+                                                        </ReactMarkdown>
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <p className="text-muted small mb-0">
+                                                    Haz clic en cualquiera de los pasos de la izquierda para generar y ver su contenido.
+                                                </p>
+                                            )}
+                                        </Card.Body>
+                                    </Card>
+                                </div>
+                            </div>
+                        </Card.Body>
+                    </Card>
+                )}
             </section>
 
-            {/* Sección 2 y 3: Mis Rutas Activas + Explorar Rutas Públicas */}
+            {/* Sección 2 y 3: Mis Rutas Activas (desde BD) + Explorar Rutas Públicas */}
             <section className="row g-4">
                 {/* Columna izquierda: Mis Rutas Activas */}
                 <div className="col-12 col-xl-7">
                     <h4 className="fw-semibold mb-1 fs-5">Mis Rutas Activas</h4>
-                    <p className="section-subtitle small mb-3">Mi Progreso</p>
+                    <p className="section-subtitle small mb-3">Rutas guardadas en tu base de datos</p>
 
-                    <div className="row g-3">
-                        {RUTAS_ACTIVAS_MOCK.map((ruta) => (
-                            <div key={ruta.id} className="col-12 col-md-6">
-                                <Card className="avanzia-card h-100 p-3">
-                                    <Card.Body className="p-0 d-flex flex-column justify-content-between">
-                                        <div>
-                                            <div className="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-2">
-                                                <div className="d-flex align-items-center gap-2">
-                                                    <span className="badge-nivel">{ruta.nivel}</span>
-                                                    <span className="text-muted small">🕒 {ruta.duracionDiaria}</span>
+                    {cargandoRutas ? (
+                        <div className="d-flex align-items-center gap-2 text-muted small">
+                            <Spinner animation="border" size="sm" />
+                            <span>Cargando rutas...</span>
+                        </div>
+                    ) : rutasGuardadas.length === 0 ? (
+                        <p className="text-muted small">
+                            Todavía no has creado ninguna ruta. ¡Genera la primera arriba!
+                        </p>
+                    ) : (
+                        <div className="row g-3" style={{ maxHeight: '520px', overflowY: 'auto' }}>
+                            {rutasGuardadas.map((ruta) => (
+                                <div key={ruta.id} className="col-12 col-md-6">
+                                    <Card className="avanzia-card h-100 p-3">
+                                        <Card.Body className="p-0 d-flex flex-column justify-content-between">
+                                            <div>
+                                                <div className="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-2">
+                                                    <div className="d-flex align-items-center gap-2">
+                                                        <span className="badge-nivel">{ruta.nivel}</span>
+                                                        <span className="text-muted small">🕒 {ruta.tiempo_disponible}</span>
+                                                    </div>
+                                                    <span className="badge-ia">Generada IA</span>
                                                 </div>
-                                                {ruta.generadaConIA && <span className="badge-ia">Generada IA</span>}
+
+                                                <h6 className="fw-bold mb-1">{ruta.titulo}</h6>
+                                                <p className="small text-muted mb-3">{ruta.descripcion}</p>
+
+                                                <ProgressBar
+                                                    now={0}
+                                                    style={{ height: '7px' }}
+                                                    className="mb-3 rounded-pill"
+                                                />
                                             </div>
 
-                                            <h6 className="fw-bold mb-2">{ruta.titulo}</h6>
-
-                                            <div className="d-flex justify-content-between small text-muted mb-1">
-                                                <span>Progreso visual</span>
-                                                <span className="fw-bold text-dark">{ruta.progreso}%</span>
-                                            </div>
-                                            <ProgressBar
-                                                now={ruta.progreso}
-                                                style={{ height: '7px' }}
-                                                className="mb-3 rounded-pill"
-                                            />
-
-                                            <p className="small text-muted mb-1">
-                                                {ruta.modulosRestantes} módulos restantes
-                                            </p>
-                                            <p className="small text-muted mb-3">{ruta.ultimaActividad}</p>
-                                        </div>
-
-                                        <Button className="btn-avanzia-primary w-100 py-2">
-                                            Continuar
-                                        </Button>
-                                    </Card.Body>
-                                </Card>
-                            </div>
-                        ))}
-                    </div>
+                                            <Button
+                                                onClick={() => handleContinuarRuta(ruta.id)}
+                                                className="btn-avanzia-primary w-100 py-2"
+                                            >
+                                                Continuar
+                                            </Button>
+                                        </Card.Body>
+                                    </Card>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
 
                 {/* Columna derecha: Explorar Rutas Públicas */}
