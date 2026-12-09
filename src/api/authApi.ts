@@ -45,9 +45,9 @@ async function requestAuth<T>(endpoint: string, body: unknown): Promise<T> {
 }
 
 export function loginUser(credentials: LoginPayload): Promise<AuthResponse> {
-    return requestAuth<AuthResponse>('/api/user/login', credentials);
+    return requestAuth<AuthResponse>('/user/login', credentials);
 }
 
 export function registerUser(userData: RegisterPayload): Promise<AuthResponse> {
-    return requestAuth<AuthResponse>('/api/user/registeruser', userData);
+    return requestAuth<AuthResponse>('/user/registeruser', userData);
 }
